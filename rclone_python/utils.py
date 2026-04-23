@@ -71,56 +71,11 @@ def run_rclone_cmd(
 ) -> Union[Tuple[str, str], Tuple[int, str, str]]:
     # Set the config path if defined by the user,
     # otherwise the default rclone config path is used:
-    config = Config()
-
-    # Use custom executable path if defined, otherwise use default "rclone"
-    executable = config.executable_path
-
-    if config.config_path is not None:
-        base_command = f"{executable} --config={config.config_path}"
-    else:
-        base_command = executable
-
-    # add optional arguments and flags to the command
-    args_str = args2string(args)
-    full_command = f"{base_command} {command} {args_str}"
-
-    logger.debug(f"Running command: {full_command}")
-
-    process = subprocess.run(
-        full_command,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        shell=shell,
-        encoding=encoding,
-    )
-
-    if process.returncode != 0 and raise_errors:
-        msg = f'Rclone "{command}" command failed'
-        if len(args) > 0:
-            msg += 'with args "{args_str}"'
-
-        raise RcloneException(msg, process.stderr)
-
-    if raise_errors is True:
-        return process.stdout, process.stderr
-    else:
-        return process.returncode, process.stdout, process.stderr
+    pass
 
 
 def shorten_filepath(in_path: Union[str, Path], max_length: int) -> str:
-    in_path = str(in_path)
-
-    if len(in_path) > max_length:
-        if ":" in in_path:
-            in_path = (
-                in_path[in_path.index(":") + 1 :]
-                if in_path.index(":") + 1 < len(in_path)
-                else in_path[0 : in_path.index(":")]
-            )
-        return Path(in_path).name
-    else:
-        return in_path
+    pass
 
 
 # ---------------------------------------------------------------------------- #
@@ -135,58 +90,7 @@ def rclone_progress(
     listener: Callable[[Dict], None] = None,
     pbar: Optional[Progress] = None,
 ) -> Tuple[subprocess.Popen, List[str]]:
-    total_progress_id = None
-    subprocesses = {}
-    errors = []
-
-    # Set the config path if defined by the user,
-    # otherwise the default rclone config path is used:
-    config = Config()
-    if config.config_path is not None:
-        command += f' --config="{config.config_path}"'
-
-    if show_progress:
-        if pbar is None:
-            pbar = create_progress_bar()
-        pbar.start()
-        total_progress_id = pbar.add_task(pbar_title, total=None)
-
-    process = subprocess.Popen(
-        args=command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, shell=True
-    )
-
-    # rclone prints stats to stderr. each line is one update
-    for line in iter(process.stderr.readline, b""):
-        line = line.decode()
-
-        valid, update_dict = extract_rclone_progress(line)
-
-        if valid:
-            if show_progress:
-                update_tasks(pbar, total_progress_id, update_dict, subprocesses)
-
-            # call the listener
-            if listener:
-                listener(update_dict)
-
-            logger.debug(line)
-
-        else:
-            if update_dict is not None:
-                obj = update_dict.get("object", "")
-                msg = update_dict.get("msg", "<Error message missing>")
-                errors.append((obj + ": " if obj else "") + msg)
-                logger.warning(f"Rclone omitted an error: {update_dict}")
-
-    if show_progress:
-        if process.wait() == 0:
-            complete_task(total_progress_id, pbar)
-            for _, task_id in subprocesses.items():
-                # hide all subprocesses
-                pbar.update(task_id=task_id, visible=False)
-        pbar.stop()
-
-    return process, errors
+    pass
 
 
 def extract_rclone_progress(line: str) -> Tuple[bool, Union[Dict[str, Any], None]]:
@@ -249,16 +153,7 @@ def extract_rclone_progress(line: str) -> Tuple[bool, Union[Dict[str, Any], None
 
 
 def create_progress_bar() -> Progress:
-    pbar = Progress(
-        TextColumn("[progress.description]{task.description}"),
-        SpinnerColumn(),
-        BarColumn(),
-        TaskProgressColumn(),
-        DownloadColumn(binary_units=True),
-        TimeRemainingColumn(),
-    )
-
-    return pbar
+    pass
 
 
 def get_task(id: TaskID, progress: Progress) -> Task:
@@ -271,11 +166,7 @@ def get_task(id: TaskID, progress: Progress) -> Task:
     Returns:
         Task: The task with the specified TaskID.
     """
-    for task in progress.tasks:
-        if task.id == id:
-            return task
-
-    return None
+    pass
 
 
 def complete_task(id: TaskID, progress: Progress):
@@ -285,15 +176,7 @@ def complete_task(id: TaskID, progress: Progress):
         id (TaskID): The task that should be completed.
         progress (Progress): The rich progress.
     """
-
-    task = get_task(id, progress)
-
-    if task.total is None:
-        # reset columns to hide file size (we don't know it)
-        progress.columns = Progress.get_default_columns()
-
-    total = task.total or 1
-    progress.update(id, completed=total, total=total)
+    pass
 
 
 def update_tasks(
@@ -310,46 +193,4 @@ def update_tasks(
         update_dict (Dict): The update dict generated by the _extract_rclone_progress function.
         subprocesses (Dict): A dictionary containing all the  subprocesses.
     """
-
-    pbar.update(
-        total_progress,
-        completed=update_dict["sent"],
-        total=update_dict["total"],
-    )
-
-    task_names = set()
-    for task in update_dict["tasks"]:
-        task_id = None
-
-        task_name = task["name"]
-        task_size = task["total"]
-        task_sent = task["sent"]
-
-        task_names.add(task_name)
-
-        if task_name not in subprocesses:
-            task_id = pbar.add_task(" ", visible=False)
-            subprocesses[task_name] = task_id
-        else:
-            task_id = subprocesses[task_name]
-
-        pbar.update(
-            task_id,
-            # set the description every time to reset the '├'
-            description=f" ├─{task_name}",
-            completed=task_sent,
-            total=task_size,
-            # hide subprocesses if we only upload a single file
-            visible=len(subprocesses) > 1,
-        )
-
-    # make all processes invisible that are no longer provided by rclone (bc. their upload completed)
-    missing = list(sorted(subprocesses.keys() - task_names))
-    for missing_task_id in missing:
-        pbar.update(subprocesses[missing_task_id], visible=False)
-
-    # change symbol for the last visible process
-    for task in reversed(pbar.tasks):
-        if task.visible:
-            pbar.update(task.id, description=task.description.replace("├", "└"))
-            break
+    pass
